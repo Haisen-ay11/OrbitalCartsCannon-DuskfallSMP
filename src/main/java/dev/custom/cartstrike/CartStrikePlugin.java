@@ -57,6 +57,25 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         return null;
     }
 
+    private void breakRod(Player player, ItemStack usedItem) {
+        if (usedItem != null && typeOf(usedItem) != null) {
+            usedItem.setAmount(0);
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+            return;
+        }
+        ItemStack main = player.getInventory().getItemInMainHand();
+        if (typeOf(main) != null) {
+            player.getInventory().setItemInMainHand(null);
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+            return;
+        }
+        ItemStack off = player.getInventory().getItemInOffHand();
+        if (typeOf(off) != null) {
+            player.getInventory().setItemInOffHand(null);
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 1.0f, 1.0f);
+        }
+    }
+
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
             sender.sendMessage(PREFIX + "/cartstrike give <player> <rain|stab|cluster|railstorm|spiral|wall|lance>");
@@ -108,20 +127,25 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
 
     @EventHandler(ignoreCancelled = true) public void onUse(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
-        String type = typeOf(event.getItem());
+        ItemStack item = event.getItem();
+        String type = typeOf(item);
         if (type == null) return;
         Player player = event.getPlayer();
         if (type.equals("stab")) {
             event.setCancelled(true);
             Location target = target(player, 45);
-            if (target != null) launchPattern(player, target, type);
+            if (target != null && launchPattern(player, target, type)) {
+                breakRod(player, item);
+            }
         }
     }
 
     @EventHandler(ignoreCancelled = true) public void onFish(PlayerFishEvent event) {
         Player player = event.getPlayer();
-        String type = typeOf(player.getInventory().getItemInMainHand());
-        if (type == null) type = typeOf(player.getInventory().getItemInOffHand());
+        ItemStack main = player.getInventory().getItemInMainHand();
+        ItemStack off = player.getInventory().getItemInOffHand();
+        ItemStack usedRod = typeOf(main) != null ? main : (typeOf(off) != null ? off : null);
+        String type = typeOf(usedRod);
         if (type == null || type.equals("stab")) return;
         PlayerFishEvent.State state = event.getState();
         if (state == PlayerFishEvent.State.FISHING) {
@@ -135,7 +159,12 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
                 && state != PlayerFishEvent.State.REEL_IN) return;
         event.setExpToDrop(0);
         Location hit = event.getHook().getLocation().getBlock().getLocation().add(0.5, 1, 0.5);
-        launchPattern(player, hit, type);
+        if (launchPattern(player, hit, type)) {
+            breakRod(player, usedRod);
+            if (event.getHook() != null) {
+                event.getHook().remove();
+            }
+        }
     }
 
     private Location target(Player p, int range) {
@@ -148,71 +177,62 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         return p.getTargetBlockExact(range) == null ? null : p.getTargetBlockExact(range).getLocation().add(0.5, 1, 0.5);
     }
 
-    private void launchPattern(Player owner, Location center, String type) {
+    private boolean launchPattern(Player owner, Location center, String type) {
         long now = System.currentTimeMillis();
         long previous = lastUse.getOrDefault(owner.getUniqueId(), 0L);
-        if (now - previous < 1800) return;
+        if (now - previous < 1800) return false;
         lastUse.put(owner.getUniqueId(), now);
         World world = center.getWorld();
-        if (world == null) return;
-        owner.sendMessage(PREFIX + ChatColor.RED + RODS.get(type) + ChatColor.GRAY + " incoming!");
-        Random random = new Random();
+        if (world == null) return false;
         switch (type) {
-            case "rain" -> drop(owner, center, 18, 8, 1.0f);
-            case "stab" -> drop(owner, center, 9, 3, 2.2f);
+            case "rain" -> spawnRings(center, 22.0, 7, 10, 18.0, 1.0f);
+            case "stab" -> spawnRings(center, 4.0, 2, 6, 16.0, 2.2f);
             case "cluster" -> {
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < 4; i++) {
+                    final int ringWave = i;
                     getServer().getScheduler().runTaskLater(
                             this,
-                            () -> drop(owner, center.clone().add(random.nextInt(9) - 4, 0, random.nextInt(9) - 4), 5, 5, 1.4f),
+                            () -> spawnRings(center, 8.0 + (ringWave * 4.0), 2, 8, 18.0 + (ringWave * 2.0), 1.4f),
                             i * 5L
                     );
                 }
             }
-            case "railstorm" -> {
-                for (int i = 0; i < 13; i++) {
-                    Location point = center.clone().add((i - 6) * 1.6, 0, 0);
-                    drop(owner, point, 1, 15, 1.5f);
-                }
-            }
+            case "railstorm" -> spawnRings(center, 20.0, 5, 12, 20.0, 1.5f);
             case "spiral" -> {
-                for (int i = 0; i < 16; i++) {
+                for (int i = 0; i < 12; i++) {
                     final int step = i;
                     getServer().getScheduler().runTaskLater(this, () -> {
-                        double angle = step * Math.PI / 4.0;
-                        Location point = center.clone().add(Math.cos(angle) * 2.5, 0, Math.sin(angle) * 2.5);
-                        drop(owner, point, 2, 9, 1.1f);
+                        double radius = 2.0 + (step * 1.6);
+                        int count = 10 + (step * 2);
+                        spawnSingleRing(center, radius, count, 18.0, 1.1f);
                     }, i * 2L);
                 }
             }
-            case "wall" -> {
-                for (int x = -4; x <= 4; x++) {
-                    for (int y = 0; y < 3; y++) {
-                        drop(owner, center.clone().add(x * 1.5, y * 2, 0), 1, 12, 1.0f);
-                    }
-                }
-            }
-            case "lance" -> drop(owner, center, 1, 28, 3.0f);
-            default -> drop(owner, center, 10, 8, 1.0f);
+            case "wall" -> spawnRings(center, 16.0, 4, 10, 18.0, 1.0f);
+            case "lance" -> spawnRings(center, 10.0, 3, 10, 26.0, 3.0f);
+            default -> spawnRings(center, 18.0, 5, 8, 18.0, 1.0f);
+        }
+        return true;
+    }
+
+    private void spawnRings(Location center, double maxRadius, int rings, int baseCountPerRing, double heightOffset, float yield) {
+        for (int r = 1; r <= rings; r++) {
+            double radius = (maxRadius * r) / rings;
+            int count = baseCountPerRing * r;
+            spawnSingleRing(center, radius, count, heightOffset, yield);
         }
     }
 
-    private void drop(Player owner, Location center, int count, int radius, float yield) {
+    private void spawnSingleRing(Location center, double radius, int count, double heightOffset, float yield) {
         World world = center.getWorld();
-        if (world == null) return;
-        Random r = new Random();
+        if (world == null || count <= 0) return;
         for (int i = 0; i < count; i++) {
-            Location spawn = center.clone().add(
-                    (r.nextDouble() * 2 - 1) * radius,
-                    18 + r.nextInt(9),
-                    (r.nextDouble() * 2 - 1) * radius
-            );
+            double angle = (2.0 * Math.PI * i) / count;
+            double x = center.getX() + radius * Math.cos(angle);
+            double z = center.getZ() + radius * Math.sin(angle);
+            Location spawn = new Location(world, x, center.getY() + heightOffset, z);
             ExplosiveMinecart cart = (ExplosiveMinecart) world.spawnEntity(spawn, EntityType.MINECART_TNT);
-            cart.setVelocity(new Vector(
-                    (center.getX() - spawn.getX()) * 0.025,
-                    -0.15,
-                    (center.getZ() - spawn.getZ()) * 0.025
-            ));
+            cart.setVelocity(new Vector(0, -0.25, 0));
             cart.setFuseTicks(10000);
             watchLanding(cart, yield);
         }
