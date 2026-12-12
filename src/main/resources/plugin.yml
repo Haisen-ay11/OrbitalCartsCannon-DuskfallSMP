@@ -1,0 +1,13 @@
+name: CartStrike
+version: 1.0.0
+main: dev.custom.cartstrike.CartStrikePlugin
+api-version: '1.21'
+author: Custom
+commands:
+  cartstrike:
+    description: Give and manage TNT minecart strike rods
+    usage: /cartstrike give <player> <type|all>
+permissions:
+  cartstrike.give:
+    description: Allows giving CartStrike rods
+    default: op
