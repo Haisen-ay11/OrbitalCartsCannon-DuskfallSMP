@@ -46,11 +46,14 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         item.setItemMeta(meta);
         return item;
     }
+
     private String typeOf(ItemStack item) {
         if (item == null || item.getType() != Material.FISHING_ROD || !item.hasItemMeta()) return null;
         ItemMeta meta = item.getItemMeta();
         if (meta == null || !meta.hasLore() || meta.getLore() == null) return null;
-        for (String type : RODS.keySet()) if (meta.getLore().contains(ChatColor.GRAY + "CartStrike ability: " + type)) return type;
+        for (String type : RODS.keySet()) {
+            if (meta.getLore().contains(ChatColor.GRAY + "CartStrike ability: " + type)) return type;
+        }
         return null;
     }
 
@@ -61,15 +64,27 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
             return true;
         }
         if (args[0].equalsIgnoreCase("give")) {
-            if (!sender.hasPermission("cartstrike.give")) { sender.sendMessage(PREFIX + ChatColor.RED + "No permission."); return true; }
-            if (args.length < 3) { sender.sendMessage(PREFIX + "Usage: /cartstrike give <player> <type|all>"); return true; }
+            if (!sender.hasPermission("cartstrike.give")) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "No permission.");
+                return true;
+            }
+            if (args.length < 3) {
+                sender.sendMessage(PREFIX + "Usage: /cartstrike give <player> <type|all>");
+                return true;
+            }
             Player target = Bukkit.getPlayerExact(args[1]);
-            if (target == null) { sender.sendMessage(PREFIX + "Player must be online."); return true; }
+            if (target == null) {
+                sender.sendMessage(PREFIX + "Player must be online.");
+                return true;
+            }
             if (args[2].equalsIgnoreCase("all")) {
                 for (String type : RODS.keySet()) target.getInventory().addItem(makeRod(type));
             } else {
                 String type = args[2].toLowerCase(Locale.ROOT);
-                if (!RODS.containsKey(type)) { sender.sendMessage(PREFIX + "Unknown ability. Options: " + String.join(", ", RODS.keySet())); return true; }
+                if (!RODS.containsKey(type)) {
+                    sender.sendMessage(PREFIX + "Unknown ability. Options: " + String.join(", ", RODS.keySet()));
+                    return true;
+                }
                 target.getInventory().addItem(makeRod(type));
             }
             sender.sendMessage(PREFIX + "Issued CartStrike rod(s) to " + target.getName() + ".");
@@ -79,10 +94,15 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         sender.sendMessage(PREFIX + "Use /cartstrike give <player> <type|all>.");
         return true;
     }
+
     @Override public List<String> onTabComplete(CommandSender s, Command c, String a, String[] args) {
         if (args.length == 1) return Collections.singletonList("give");
         if (args.length == 2 && args[0].equalsIgnoreCase("give")) return null;
-        if (args.length == 3 && args[0].equalsIgnoreCase("give")) { List<String> out = new ArrayList<>(RODS.keySet()); out.add("all"); return out; }
+        if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
+            List<String> out = new ArrayList<>(RODS.keySet());
+            out.add("all");
+            return out;
+        }
         return Collections.emptyList();
     }
 
@@ -104,9 +124,15 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         if (type == null) type = typeOf(player.getInventory().getItemInOffHand());
         if (type == null || type.equals("stab")) return;
         PlayerFishEvent.State state = event.getState();
-        if (state == PlayerFishEvent.State.FISHING) { pending.add(player.getUniqueId()); return; }
+        if (state == PlayerFishEvent.State.FISHING) {
+            pending.add(player.getUniqueId());
+            return;
+        }
         if (!pending.remove(player.getUniqueId())) return;
-        if (state != PlayerFishEvent.State.IN_GROUND && state != PlayerFishEvent.State.CAUGHT_ENTITY && state != PlayerFishEvent.State.CAUGHT_FISH && state != PlayerFishEvent.State.REEL_IN) return;
+        if (state != PlayerFishEvent.State.IN_GROUND
+                && state != PlayerFishEvent.State.CAUGHT_ENTITY
+                && state != PlayerFishEvent.State.CAUGHT_FISH
+                && state != PlayerFishEvent.State.REEL_IN) return;
         event.setExpToDrop(0);
         Location hit = event.getHook().getLocation().getBlock().getLocation().add(0.5, 1, 0.5);
         launchPattern(player, hit, type);
@@ -115,7 +141,9 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
     private Location target(Player p, int range) {
         try {
             var result = p.rayTraceBlocks(range);
-            if (result != null && result.getHitBlock() != null) return result.getHitBlock().getLocation().add(0.5, 1, 0.5);
+            if (result != null && result.getHitBlock() != null) {
+                return result.getHitBlock().getLocation().add(0.5, 1, 0.5);
+            }
         } catch (Throwable ignored) { }
         return p.getTargetBlockExact(range) == null ? null : p.getTargetBlockExact(range).getLocation().add(0.5, 1, 0.5);
     }
@@ -130,35 +158,42 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         owner.sendMessage(PREFIX + ChatColor.RED + RODS.get(type) + ChatColor.GRAY + " incoming!");
         Random random = new Random();
         switch (type) {
-            case "rain": drop(owner, center, 18, 8, 1.0f); break;
-            case "stab": drop(owner, center, 9, 3, 2.2f); break;
-            case "cluster":
-                for (int i=0;i<5;i++) {
-                    final int n=i;
-                    getServer().getScheduler().runTaskLater(this, () -> drop(owner, center.clone().add(random.nextInt(9)-4,0,random.nextInt(9)-4), 5, 5, 1.4f), i*5L);
+            case "rain" -> drop(owner, center, 18, 8, 1.0f);
+            case "stab" -> drop(owner, center, 9, 3, 2.2f);
+            case "cluster" -> {
+                for (int i = 0; i < 5; i++) {
+                    getServer().getScheduler().runTaskLater(
+                            this,
+                            () -> drop(owner, center.clone().add(random.nextInt(9) - 4, 0, random.nextInt(9) - 4), 5, 5, 1.4f),
+                            i * 5L
+                    );
                 }
-                break;
-            case "railstorm":
-                for (int i=0;i<13;i++) {
-                    Location point = center.clone().add((i-6)*1.6, 0, 0);
+            }
+            case "railstorm" -> {
+                for (int i = 0; i < 13; i++) {
+                    Location point = center.clone().add((i - 6) * 1.6, 0, 0);
                     drop(owner, point, 1, 15, 1.5f);
                 }
-                break;
-            case "spiral":
-                for (int i=0;i<16;i++) {
-                    final int step=i;
+            }
+            case "spiral" -> {
+                for (int i = 0; i < 16; i++) {
+                    final int step = i;
                     getServer().getScheduler().runTaskLater(this, () -> {
                         double angle = step * Math.PI / 4.0;
-                        Location point = center.clone().add(Math.cos(angle)*2.5,0,Math.sin(angle)*2.5);
+                        Location point = center.clone().add(Math.cos(angle) * 2.5, 0, Math.sin(angle) * 2.5);
                         drop(owner, point, 2, 9, 1.1f);
-                    }, i*2L);
+                    }, i * 2L);
                 }
-                break;
-            case "wall":
-                for (int x=-4;x<=4;x++) for (int y=0;y<3;y++) drop(owner, center.clone().add(x*1.5,y*2,0), 1, 12, 1.0f);
-                break;
-            case "lance": drop(owner, center, 1, 28, 3.0f); break;
-            default: drop(owner, center, 10, 8, 1.0f);
+            }
+            case "wall" -> {
+                for (int x = -4; x <= 4; x++) {
+                    for (int y = 0; y < 3; y++) {
+                        drop(owner, center.clone().add(x * 1.5, y * 2, 0), 1, 12, 1.0f);
+                    }
+                }
+            }
+            case "lance" -> drop(owner, center, 1, 28, 3.0f);
+            default -> drop(owner, center, 10, 8, 1.0f);
         }
     }
 
@@ -166,13 +201,19 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         World world = center.getWorld();
         if (world == null) return;
         Random r = new Random();
-        for (int i=0;i<count;i++) {
-            Location spawn = center.clone().add((r.nextDouble()*2-1)*radius, 18+r.nextInt(9), (r.nextDouble()*2-1)*radius);
+        for (int i = 0; i < count; i++) {
+            Location spawn = center.clone().add(
+                    (r.nextDouble() * 2 - 1) * radius,
+                    18 + r.nextInt(9),
+                    (r.nextDouble() * 2 - 1) * radius
+            );
             ExplosiveMinecart cart = (ExplosiveMinecart) world.spawnEntity(spawn, EntityType.MINECART_TNT);
-            cart.setVelocity(new Vector((center.getX()-spawn.getX())*0.025, -0.15, (center.getZ()-spawn.getZ())*0.025));
+            cart.setVelocity(new Vector(
+                    (center.getX() - spawn.getX()) * 0.025,
+                    -0.15,
+                    (center.getZ() - spawn.getZ()) * 0.025
+            ));
             cart.setFuseTicks(10000);
-            cart.setYield(yield);
-            cart.setIsIncendiary(false);
             watchLanding(cart, yield);
         }
     }
@@ -181,7 +222,10 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         final int[] ticks = {0};
         final org.bukkit.scheduler.BukkitTask[] task = new org.bukkit.scheduler.BukkitTask[1];
         task[0] = getServer().getScheduler().runTaskTimer(this, () -> {
-            if (!cart.isValid() || cart.isDead()) { task[0].cancel(); return; }
+            if (!cart.isValid() || cart.isDead()) {
+                task[0].cancel();
+                return;
+            }
             ticks[0]++;
             if (cart.isOnGround() || ticks[0] >= 160) {
                 Location at = cart.getLocation();
