@@ -11,10 +11,12 @@ import org.bukkit.event.player.*;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 public final class CartStrikePlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private static final String PREFIX = ChatColor.DARK_RED + "[CartStrike] " + ChatColor.GRAY;
+    private static final int AIM_RANGE = 120;
     private static final Map<String, String> RODS = new LinkedHashMap<>();
     static {
         RODS.put("rain", "Minecart Rain");
@@ -41,7 +43,7 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.GOLD + "☄ " + RODS.get(type));
         meta.setLore(Arrays.asList(ChatColor.GRAY + "CartStrike ability: " + type,
-                ChatColor.YELLOW + (type.equals("stab") ? "Right-click to strike." : "Cast, then reel in to strike."),
+                ChatColor.YELLOW + "Aim crosshair and right-click or cast/reel to strike.",
                 ChatColor.DARK_GRAY + "Custom CartStrike rod"));
         item.setItemMeta(meta);
         return item;
@@ -131,10 +133,11 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         String type = typeOf(item);
         if (type == null) return;
         Player player = event.getPlayer();
-        if (type.equals("stab")) {
+        if (pending.contains(player.getUniqueId())) return;
+        Location targetLoc = crosshairTarget(player, AIM_RANGE);
+        if (targetLoc != null) {
             event.setCancelled(true);
-            Location target = target(player, 45);
-            if (target != null && launchPattern(player, target, type)) {
+            if (launchPattern(player, targetLoc, type)) {
                 breakRod(player, item);
             }
         }
@@ -146,7 +149,7 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         ItemStack off = player.getInventory().getItemInOffHand();
         ItemStack usedRod = typeOf(main) != null ? main : (typeOf(off) != null ? off : null);
         String type = typeOf(usedRod);
-        if (type == null || type.equals("stab")) return;
+        if (type == null) return;
         PlayerFishEvent.State state = event.getState();
         if (state == PlayerFishEvent.State.FISHING) {
             pending.add(player.getUniqueId());
@@ -158,7 +161,10 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
                 && state != PlayerFishEvent.State.CAUGHT_FISH
                 && state != PlayerFishEvent.State.REEL_IN) return;
         event.setExpToDrop(0);
-        Location hit = event.getHook().getLocation().getBlock().getLocation().add(0.5, 1, 0.5);
+        Location aimLoc = crosshairTarget(player, AIM_RANGE);
+        Location hit = aimLoc != null
+                ? aimLoc
+                : event.getHook().getLocation().getBlock().getLocation().add(0.5, 1, 0.5);
         if (launchPattern(player, hit, type)) {
             breakRod(player, usedRod);
             if (event.getHook() != null) {
@@ -167,14 +173,22 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         }
     }
 
-    private Location target(Player p, int range) {
+    private Location crosshairTarget(Player player, int range) {
         try {
-            var result = p.rayTraceBlocks(range);
-            if (result != null && result.getHitBlock() != null) {
-                return result.getHitBlock().getLocation().add(0.5, 1, 0.5);
+            RayTraceResult blockHit = player.rayTraceBlocks(range, FluidCollisionMode.NEVER);
+            if (blockHit != null && blockHit.getHitPosition() != null) {
+                return blockHit.getHitPosition().toLocation(player.getWorld()).add(0, 0.5, 0);
             }
         } catch (Throwable ignored) { }
-        return p.getTargetBlockExact(range) == null ? null : p.getTargetBlockExact(range).getLocation().add(0.5, 1, 0.5);
+        Location eye = player.getEyeLocation();
+        Vector dir = eye.getDirection().normalize();
+        for (double dist = 2.0; dist <= range; dist += 1.0) {
+            Location check = eye.clone().add(dir.clone().multiply(dist));
+            if (!check.getBlock().isPassable()) {
+                return check.add(0, 0.5, 0);
+            }
+        }
+        return null;
     }
 
     private boolean launchPattern(Player owner, Location center, String type) {
@@ -185,32 +199,32 @@ public final class CartStrikePlugin extends JavaPlugin implements Listener, Comm
         World world = center.getWorld();
         if (world == null) return false;
         switch (type) {
-            case "rain" -> spawnRings(center, 22.0, 7, 10, 18.0, 1.0f);
-            case "stab" -> spawnRings(center, 4.0, 2, 6, 16.0, 2.2f);
+            case "rain" -> spawnRings(center, 36.0, 9, 12, 20.0, 1.0f);
+            case "stab" -> spawnRings(center, 12.0, 4, 8, 18.0, 2.2f);
             case "cluster" -> {
                 for (int i = 0; i < 4; i++) {
                     final int ringWave = i;
                     getServer().getScheduler().runTaskLater(
                             this,
-                            () -> spawnRings(center, 8.0 + (ringWave * 4.0), 2, 8, 18.0 + (ringWave * 2.0), 1.4f),
+                            () -> spawnRings(center, 14.0 + (ringWave * 6.0), 3, 10, 20.0 + (ringWave * 2.0), 1.4f),
                             i * 5L
                     );
                 }
             }
-            case "railstorm" -> spawnRings(center, 20.0, 5, 12, 20.0, 1.5f);
+            case "railstorm" -> spawnRings(center, 32.0, 7, 14, 22.0, 1.5f);
             case "spiral" -> {
                 for (int i = 0; i < 12; i++) {
                     final int step = i;
                     getServer().getScheduler().runTaskLater(this, () -> {
-                        double radius = 2.0 + (step * 1.6);
-                        int count = 10 + (step * 2);
-                        spawnSingleRing(center, radius, count, 18.0, 1.1f);
+                        double radius = 3.0 + (step * 2.6);
+                        int count = 12 + (step * 3);
+                        spawnSingleRing(center, radius, count, 20.0, 1.1f);
                     }, i * 2L);
                 }
             }
-            case "wall" -> spawnRings(center, 16.0, 4, 10, 18.0, 1.0f);
-            case "lance" -> spawnRings(center, 10.0, 3, 10, 26.0, 3.0f);
-            default -> spawnRings(center, 18.0, 5, 8, 18.0, 1.0f);
+            case "wall" -> spawnRings(center, 28.0, 6, 12, 20.0, 1.0f);
+            case "lance" -> spawnRings(center, 20.0, 5, 12, 28.0, 3.0f);
+            default -> spawnRings(center, 32.0, 8, 10, 20.0, 1.0f);
         }
         return true;
     }
